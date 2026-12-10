@@ -1,0 +1,1441 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SoraRadar 沖縄 - かんたん天気予報＆雨雲レーダー</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Noto Sans JP -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+  <!-- Leaflet CSS & JS for Interactive Radar Map -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'Noto Sans JP', 'sans-serif'],
+          },
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* カスタムスクロールバー（時間別予報用） */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    /* 数字の等幅表示 */
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    /* Leafletコントロールの微調整 */
+    .leaflet-control-attribution {
+      font-size: 10px !important;
+      background: rgba(255, 255, 255, 0.75) !important;
+      backdrop-filter: blur(4px);
+    }
+    .dark .leaflet-control-attribution {
+      background: rgba(15, 23, 42, 0.75) !important;
+      color: #94a3b8 !important;
+    }
+    /* 天気アイコンの微細なアニメーション */
+    @keyframes floatSlow {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-4px); }
+    }
+    .animate-float {
+      animation: floatSlow 4s ease-in-out infinite;
+    }
+    @keyframes spinSlow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .animate-spin-slow {
+      animation: spinSlow 24s linear infinite;
+    }
+    /* タッチ操作の応答性向上 */
+    button, input[type="range"] {
+      touch-action: manipulation;
+    }
+    /* ダークモード時の国土地理院タイル用フィルター */
+    .dark .gsi-dark-tiles .leaflet-tile-pane {
+      filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%);
+    }
+    .dark .gsi-dark-tiles .radar-tile-layer {
+      filter: invert(100%) hue-rotate(180deg) brightness(108%) contrast(108%);
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 dark:bg-slate-950 dark:text-slate-100 font-sans antialiased transition-colors duration-200 min-h-screen flex flex-col">
+
+  <!-- トースト通知（alert()の代替） -->
+  <div id="toast" class="fixed bottom-5 left-4 right-4 sm:left-auto sm:right-5 z-[9999] transform translate-y-24 opacity-0 transition-all duration-300 pointer-events-none">
+    <div id="toast-inner" class="bg-slate-900 dark:bg-slate-800 text-white px-4 py-3 rounded-xl shadow-lg border border-slate-700 flex items-center justify-center sm:justify-start gap-3 text-sm font-medium">
+      <span id="toast-icon">ℹ️</span>
+      <span id="toast-message">メッセージ</span>
+    </div>
+  </div>
+
+  <!-- スマホ閲覧ガイドモーダル -->
+  <div id="mobile-guide-modal" class="hidden fixed inset-0 z-[9998] bg-slate-950/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white dark:bg-slate-900 w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-6 border-t sm:border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold flex items-center gap-2">
+          <span>📱</span> スマホから確認する方法
+        </h3>
+        <button id="close-guide-btn" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-white">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="space-y-3 text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+        <div class="p-3.5 rounded-2xl bg-sky-50 dark:bg-sky-950/50 border border-sky-200/70 dark:border-sky-800/60">
+          <p class="font-bold text-sky-800 dark:text-sky-300 mb-1">方法①：スマホで同じGeminiを開く（一番簡単）</p>
+          <p>スマホのブラウザまたはGeminiアプリで同じアカウントにログインし、このチャットを開いて<strong>「プレビュー」</strong>をタップするとそのまま操作できます。</p>
+        </div>
+        <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/60">
+          <p class="font-bold text-slate-800 dark:text-slate-200 mb-1">方法②：HTMLファイルをスマホに送って開く</p>
+          <p>エディタ右上のダウンロード／コピーから <code class="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700">weather_radar.html</code> を保存し、LINEやGoogleドライブ等でスマホに送ると単体アプリとして開けます。</p>
+        </div>
+      </div>
+      <button id="close-guide-bottom-btn" class="w-full py-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm transition">
+        閉じる
+      </button>
+    </div>
+  </div>
+
+  <!-- ヘッダーナビゲーション -->
+  <header class="sticky top-0 z-40 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-2.5">
+        <!-- ブランドロゴ＆現在時刻 -->
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 flex items-center justify-center text-white shadow-sm shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z" />
+              </svg>
+            </div>
+            <div>
+              <h1 class="text-base sm:text-lg font-bold tracking-tight leading-none flex items-center gap-1.5">
+                SoraRadar
+                <span class="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-sky-100 text-sky-700 dark:bg-sky-900/60 dark:text-sky-300">LIVE</span>
+              </h1>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5" id="last-updated">データ取得中...</p>
+            </div>
+          </div>
+
+          <!-- 右側アクション（モバイル用：スマホガイド＆テーマ切替） -->
+          <div class="flex items-center gap-1.5 md:hidden">
+            <button id="open-guide-mobile" class="px-2.5 py-1.5 rounded-xl bg-sky-50 dark:bg-sky-950 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800 text-xs font-semibold flex items-center gap-1">
+              <span>📱</span> <span>スマホで見る</span>
+            </button>
+            <button id="theme-toggle-mobile" aria-label="テーマ切り替え" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition">
+              <svg class="w-4 h-4 hidden dark:block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+              <svg class="w-4 h-4 block dark:hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- 検索ボックス＆現在地ボタン -->
+        <div class="flex items-center gap-2 flex-1 max-w-xl">
+          <div class="relative flex-1">
+            <input
+              type="text"
+              id="city-search-input"
+              placeholder="沖縄の市町村・地域を検索（例: 浦添, 恩納）"
+              autocomplete="off"
+              class="w-full pl-9 pr-3 py-2 text-sm rounded-xl bg-slate-100 dark:bg-slate-800 border border-transparent focus:border-sky-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none transition"
+            >
+            <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+            </svg>
+            <!-- 検索候補ドロップダウン -->
+            <div id="search-results" class="hidden absolute left-0 right-0 mt-1.5 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 overflow-hidden z-50 max-h-64 overflow-y-auto"></div>
+          </div>
+
+          <button id="gps-btn" title="現在地の天気を取得" class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 active:scale-95 text-white text-sm font-medium flex items-center gap-1.5 shadow-sm transition shrink-0">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/>
+            </svg>
+            <span>現在地</span>
+          </button>
+
+          <!-- スマホガイド＆ダークモード切替（デスクトップ用） -->
+          <button id="open-guide-desktop" class="hidden md:flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-50 dark:bg-sky-950 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800 text-xs font-semibold hover:bg-sky-100 dark:hover:bg-sky-900/60 transition shrink-0">
+            <span>📱</span> <span>スマホで見る</span>
+          </button>
+          <button id="theme-toggle-desktop" aria-label="テーマ切り替え" class="hidden md:flex p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition">
+            <svg class="w-5 h-5 hidden dark:block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+            <svg class="w-5 h-5 block dark:hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- クイック都市選択チップ -->
+      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-2 mt-2 border-t border-slate-100 dark:border-slate-800/80" id="preset-cities">
+        <span class="text-xs text-slate-400 mr-1 shrink-0">沖縄エリア:</span>
+        <!-- JSでボタンを生成 -->
+      </div>
+
+      <!-- スマホ専用クイック表示切り替えタブ（lg未満でのみ表示） -->
+      <div class="grid grid-cols-3 gap-1.5 pt-2 mt-2 border-t border-slate-100 dark:border-slate-800/80 lg:hidden" id="mobile-view-tabs">
+        <button data-view="all" class="mobile-tab-btn py-1.5 px-2 rounded-xl text-xs font-bold bg-sky-600 text-white shadow-sm transition">
+          すべて表示
+        </button>
+        <button data-view="radar" class="mobile-tab-btn py-1.5 px-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 transition">
+          🌧️ 雨雲レーダー
+        </button>
+        <button data-view="forecast" class="mobile-tab-btn py-1.5 px-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 transition">
+          📅 週間・時間予報
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- メインコンテンツ -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-5 space-y-4 sm:space-y-5">
+
+    <!-- 上段グリッド：左に現在の天気＆時間別予報、右に雨雲レーダー -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+
+      <!-- 左カラム (5/12) -->
+      <div id="section-weather-col" class="lg:col-span-5 flex flex-col gap-4 sm:gap-5">
+
+        <!-- 現在の天気カード -->
+        <section id="card-current-weather" class="relative overflow-hidden rounded-3xl bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-700 text-white p-5 sm:p-6 shadow-md">
+          <!-- 背景装飾 -->
+          <div class="absolute -right-10 -top-10 w-44 h-44 rounded-full bg-white/10 blur-2xl pointer-events-none"></div>
+          <div class="absolute -left-10 -bottom-10 w-36 h-36 rounded-full bg-sky-300/15 blur-xl pointer-events-none"></div>
+
+          <div class="relative z-10">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-1.5">
+                  <svg class="w-4 h-4 text-sky-200 shrink-0" fill="currentColor" viewBox="0 0 20 20">
+                    <path fill-rule="evenodd" d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z" clip-rule="evenodd"/>
+                  </svg>
+                  <h2 id="current-city-name" class="text-xl sm:text-2xl font-bold tracking-tight">沖縄県 西原町</h2>
+                </div>
+                <p id="current-date-str" class="text-xs sm:text-sm text-sky-100 mt-0.5">--月--日 (--) --:-- 現在</p>
+              </div>
+              <span id="weather-badge" class="px-3 py-1 rounded-full bg-white/20 backdrop-blur-sm text-xs font-semibold">
+                読込中
+              </span>
+            </div>
+
+            <!-- 気温とメインアイコン -->
+            <div class="flex items-center justify-between my-5">
+              <div class="flex items-baseline">
+                <span id="current-temp" class="text-6xl sm:text-7xl font-bold tracking-tighter tabular-nums">--</span>
+                <span class="text-2xl sm:text-3xl font-medium ml-1 text-sky-100">°C</span>
+              </div>
+              <div id="current-weather-icon" class="w-24 h-24 sm:w-28 sm:h-28 flex items-center justify-center animate-float">
+                <!-- SVGアイコン挿入 -->
+              </div>
+            </div>
+
+            <!-- 最高・最低・体感・一言アドバイス -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/20 text-sm">
+              <div class="flex items-center gap-3 tabular-nums">
+                <span>最高 <strong id="today-max" class="font-bold text-amber-200">--°</strong></span>
+                <span class="text-white/40">|</span>
+                <span>最低 <strong id="today-min" class="font-bold text-sky-200">--°</strong></span>
+                <span class="text-white/40">|</span>
+                <span>体感 <strong id="apparent-temp" class="font-semibold">--°</strong></span>
+              </div>
+            </div>
+
+            <div class="mt-3 px-3.5 py-2.5 rounded-2xl bg-black/15 backdrop-blur-sm text-xs sm:text-sm flex items-center gap-2">
+              <span class="text-base">💡</span>
+              <p id="weather-advice" class="text-sky-50 leading-snug">最新の気象データを取得しています...</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- 詳細メトリクス（4グリッド） -->
+        <section id="card-metrics" class="grid grid-cols-2 gap-2.5 sm:gap-3">
+          <div class="bg-white dark:bg-slate-900 rounded-2xl p-3.5 border border-slate-200/70 dark:border-slate-800 shadow-sm">
+            <div class="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 font-medium">
+              <svg class="w-4 h-4 text-sky-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 14l-7 7m0 0l-7-7m7 7V3"/></svg>
+              降水確率 (現在)
+            </div>
+            <div class="mt-1.5 flex items-baseline gap-1">
+              <span id="metric-precip-prob" class="text-xl font-bold tabular-nums">--</span>
+              <span class="text-xs text-slate-500">%</span>
+            </div>
+            <p id="metric-precip-mm" class="text-[11px] text-slate-400 mt-0.5 tabular-nums">降水量: 0.0 mm</p>
+          </div>
+
+          <div class="bg-white dark:bg-slate-900 rounded-2xl p-3.5 border border-slate-200/70 dark:border-slate-800 shadow-sm">
+            <div class="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 font-medium">
+              <svg class="w-4 h-4 text-teal-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707"/></svg>
+              湿度
+            </div>
+            <div class="mt-1.5 flex items-baseline gap-1">
+              <span id="metric-humidity" class="text-xl font-bold tabular-nums">--</span>
+              <span class="text-xs text-slate-500">%</span>
+            </div>
+            <p id="metric-humidity-desc" class="text-[11px] text-slate-400 mt-0.5">快適度: --</p>
+          </div>
+
+          <div class="bg-white dark:bg-slate-900 rounded-2xl p-3.5 border border-slate-200/70 dark:border-slate-800 shadow-sm">
+            <div class="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 font-medium">
+              <svg class="w-4 h-4 text-indigo-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
+              風速・風向
+            </div>
+            <div class="mt-1.5 flex items-baseline gap-1">
+              <span id="metric-wind" class="text-xl font-bold tabular-nums">--</span>
+              <span class="text-xs text-slate-500">m/s</span>
+            </div>
+            <p id="metric-wind-dir" class="text-[11px] text-slate-400 mt-0.5">風向: --</p>
+          </div>
+
+          <div class="bg-white dark:bg-slate-900 rounded-2xl p-3.5 border border-slate-200/70 dark:border-slate-800 shadow-sm">
+            <div class="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 font-medium">
+              <svg class="w-4 h-4 text-amber-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+              気圧 / UV指数
+            </div>
+            <div class="mt-1.5 flex items-baseline gap-1">
+              <span id="metric-pressure" class="text-xl font-bold tabular-nums">----</span>
+              <span class="text-xs text-slate-500">hPa</span>
+            </div>
+            <p id="metric-uv" class="text-[11px] text-slate-400 mt-0.5 tabular-nums">UV指数: --</p>
+          </div>
+        </section>
+
+        <!-- 1時間ごとの天気予報 -->
+        <section id="card-hourly" class="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-5 border border-slate-200/70 dark:border-slate-800 shadow-sm">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-bold flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-sky-500"></span>
+              1時間ごとの予報（24時間）
+            </h3>
+            <span class="text-[11px] text-slate-400">横スクロール →</span>
+          </div>
+          <div id="hourly-forecast-container" class="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+            <!-- JSで24時間分のカードを挿入 -->
+          </div>
+        </section>
+
+      </div>
+
+      <!-- 右カラム：ライブ雨雲レーダー (7/12) -->
+      <div id="section-radar-col" class="lg:col-span-7 flex flex-col">
+        <section class="bg-white dark:bg-slate-900 rounded-3xl p-3.5 sm:p-5 border border-slate-200/70 dark:border-slate-800 shadow-sm flex-1 flex flex-col">
+          <!-- レーダーヘッダー -->
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+            <div>
+              <h3 class="text-sm sm:text-base font-bold flex items-center gap-2">
+                <span class="relative flex h-2.5 w-2.5">
+                  <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                  <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+                </span>
+                雨雲レーダー
+                <span id="radar-source-badge" class="text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">読込中</span>
+              </h3>
+            </div>
+
+            <!-- レーダー時刻ステータス -->
+            <div class="flex items-center gap-1.5">
+              <span id="radar-type-badge" class="px-2 py-0.5 rounded-lg text-xs font-bold bg-sky-100 text-sky-700 dark:bg-sky-900/50 dark:text-sky-300">
+                実況
+              </span>
+              <span id="radar-timestamp-label" class="text-xs sm:text-sm font-bold tabular-nums bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg">
+                --:--
+              </span>
+            </div>
+          </div>
+
+          <!-- 地図コンテナ -->
+          <div class="relative w-full h-[380px] sm:h-[460px] lg:flex-1 min-h-[360px] rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 z-10">
+            <div id="radar-map" class="w-full h-full"></div>
+
+            <!-- 凡例オーバーレイ（右上） -->
+            <div class="absolute top-2.5 right-2.5 z-[500] bg-white/90 dark:bg-slate-900/90 backdrop-blur-md px-2.5 py-1.5 rounded-xl shadow-md border border-slate-200/80 dark:border-slate-700 text-[10px]">
+              <div class="font-bold text-slate-600 dark:text-slate-300 mb-1">雨量の強さ</div>
+              <div class="flex items-center gap-1">
+                <span class="text-slate-400">弱</span>
+                <div class="flex h-2.5 rounded-sm overflow-hidden">
+                  <span class="w-3 bg-[#88d8ff]" title="弱い雨"></span>
+                  <span class="w-3 bg-[#0090ff]" title="やや強い雨"></span>
+                  <span class="w-3 bg-[#00d060]" title="強い雨"></span>
+                  <span class="w-3 bg-[#ffea00]" title="激しい雨"></span>
+                  <span class="w-3 bg-[#ff7b00]" title="非常に激しい雨"></span>
+                  <span class="w-3 bg-[#ff0044]" title="猛烈な雨"></span>
+                </div>
+                <span class="text-slate-400">強</span>
+              </div>
+            </div>
+
+            <!-- 左下：レーダー受信状況ピル -->
+            <div id="radar-status-pill" class="absolute bottom-3 left-2.5 z-[500] bg-white/90 dark:bg-slate-900/90 backdrop-blur-md px-2.5 py-1.5 rounded-xl shadow-md border border-slate-200/80 dark:border-slate-700 text-[11px] font-medium text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+              <span id="radar-status-dot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+              <span id="radar-status-text">雨雲データ取得中...</span>
+            </div>
+
+            <!-- 右下：ズーム操作ショートカット（沖縄全域 / 都市に戻る） -->
+            <div class="absolute bottom-3 right-2.5 z-[500] flex flex-col gap-1.5">
+              <button id="toggle-map-style-btn" title="背景地図の種類を切り替え" class="bg-white/95 dark:bg-slate-800/95 hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-2.5 py-2 rounded-xl shadow-md border border-slate-200 dark:border-slate-700 text-xs font-bold transition flex items-center gap-1">
+                <span>🗺️</span><span id="map-style-label">淡色地図</span>
+              </button>
+              <button id="japan-wide-btn" title="沖縄本島全体の雨雲を見る" class="bg-white/95 dark:bg-slate-800/95 hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-2.5 py-2 rounded-xl shadow-md border border-slate-200 dark:border-slate-700 text-xs font-bold transition flex items-center gap-1">
+                <span>🌺</span><span>沖縄全域</span>
+              </button>
+              <button id="recenter-map-btn" title="選択中の都市へ戻る" class="bg-white/95 dark:bg-slate-800/95 hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-2.5 py-2 rounded-xl shadow-md border border-slate-200 dark:border-slate-700 text-xs font-bold transition flex items-center gap-1">
+                <span>📍</span><span>都市</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- タイムライン再生コントロールバー -->
+          <div class="mt-3 bg-slate-50 dark:bg-slate-800/70 p-2.5 sm:p-3 rounded-2xl border border-slate-200/60 dark:border-slate-700/60 flex items-center gap-3">
+            <button id="radar-play-btn" aria-label="再生/一時停止" class="w-10 h-10 rounded-xl bg-sky-600 hover:bg-sky-700 active:scale-95 text-white flex items-center justify-center shrink-0 shadow-sm transition">
+              <!-- Play Icon -->
+              <svg id="icon-play" class="w-5 h-5 ml-0.5" fill="currentColor" viewBox="0 0 20 20">
+                <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd"/>
+              </svg>
+              <!-- Pause Icon -->
+              <svg id="icon-pause" class="w-5 h-5 hidden" fill="currentColor" viewBox="0 0 20 20">
+                <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zM7 8a1 1 0 012 0v4a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v4a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd"/>
+              </svg>
+            </button>
+
+            <div class="flex-1 flex flex-col gap-1">
+              <input
+                type="range"
+                id="radar-slider"
+                min="0"
+                max="10"
+                value="8"
+                class="w-full h-2.5 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-sky-600"
+              >
+              <div class="flex justify-between text-[10px] text-slate-400 tabular-nums px-0.5">
+                <span id="radar-start-time">過去</span>
+                <span class="font-semibold text-sky-600 dark:text-sky-400">スライドで時間移動</span>
+                <span id="radar-end-time">最新</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+    </div>
+
+    <!-- 下段：週間天気予報（7日間） -->
+    <section id="section-daily-row" class="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-6 border border-slate-200/70 dark:border-slate-800 shadow-sm">
+      <div class="flex items-center justify-between mb-3 sm:mb-4">
+        <h3 class="text-sm sm:text-base font-bold flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-indigo-500"></span>
+          週間天気予報（7日間）
+        </h3>
+        <span class="text-xs text-slate-400">最低気温 〜 最高気温</span>
+      </div>
+
+      <div id="daily-forecast-container" class="divide-y divide-slate-100 dark:divide-slate-800">
+        <!-- JSで7日分の行を挿入 -->
+      </div>
+    </section>
+
+  </main>
+
+  <!-- フッター -->
+  <footer class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 text-center sm:text-left flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-400 border-t border-slate-200/60 dark:border-slate-800/60">
+    <p>気象データ: Open-Meteo / 雨雲レーダー: 気象庁ナウキャスト & RainViewer & OpenStreetMap</p>
+    <p>※実際の気象状況と異なる場合があります。外出時は最新の気象庁情報もあわせてご確認ください。</p>
+  </footer>
+
+  <script>
+    // 沖縄エリアのプリセット座標
+    const PRESET_CITIES = [
+      { name: '沖縄県 西原町', short: '西原町', lat: 26.2219, lon: 127.7567 },
+      { name: '沖縄県 那覇市', short: '那覇市', lat: 26.2124, lon: 127.6809 },
+      { name: '沖縄県 沖縄市', short: '沖縄市', lat: 26.3344, lon: 127.8056 },
+      { name: '沖縄県 名護市', short: '名護市', lat: 26.5915, lon: 127.9773 }
+    ];
+
+    // アプリケーション全体状態
+    const DEFAULT_CITY_ZOOM = 11;
+    const state = {
+      currentCity: PRESET_CITIES[0],
+      map: null,
+      baseLayer: null,
+      baseMapMode: 'gsi_pale', // 'gsi_pale' | 'gsi_std' | 'osm'
+      baseTileErrors: 0,
+      cityMarker: null,
+      radarFrames: [],
+      radarLayers: {},
+      currentFrameIndex: 0,
+      isPlaying: false,
+      playTimer: null,
+      radarProvider: 'jma'
+    };
+
+    // 主要DOM要素の参照キャッシュ
+    const els = {
+      searchInput: document.getElementById('city-search-input'),
+      searchResults: document.getElementById('search-results'),
+      gpsBtn: document.getElementById('gps-btn'),
+      playBtn: document.getElementById('radar-play-btn'),
+      iconPlay: document.getElementById('icon-play'),
+      iconPause: document.getElementById('icon-pause'),
+      radarSlider: document.getElementById('radar-slider'),
+      radarTimeLabel: document.getElementById('radar-timestamp-label'),
+      radarTypeBadge: document.getElementById('radar-type-badge'),
+      radarStartTime: document.getElementById('radar-start-time'),
+      radarEndTime: document.getElementById('radar-end-time'),
+      radarSourceBadge: document.getElementById('radar-source-badge'),
+      radarStatusDot: document.getElementById('radar-status-dot'),
+      radarStatusText: document.getElementById('radar-status-text'),
+      recenterBtn: document.getElementById('recenter-map-btn'),
+      japanWideBtn: document.getElementById('japan-wide-btn'),
+      toggleMapStyleBtn: document.getElementById('toggle-map-style-btn'),
+      mapStyleLabel: document.getElementById('map-style-label')
+    };
+
+    /**
+     * トースト通知を表示（alert()の代替）
+     */
+    let toastTimer = null;
+    function showToast(message, icon = 'ℹ️') {
+      const toastEl = document.getElementById('toast');
+      const iconEl = document.getElementById('toast-icon');
+      const msgEl = document.getElementById('toast-message');
+      if (!toastEl || !msgEl) return;
+
+      if (iconEl) iconEl.textContent = icon;
+      msgEl.textContent = message;
+
+      toastEl.classList.remove('translate-y-24', 'opacity-0');
+      toastEl.classList.add('translate-y-0', 'opacity-100');
+
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastEl.classList.add('translate-y-24', 'opacity-0');
+        toastEl.classList.remove('translate-y-0', 'opacity-100');
+      }, 2800);
+    }
+
+    /**
+     * スマホ閲覧ガイドモーダル＆表示切り替えタブの初期化
+     */
+    function initMobileControls() {
+      const modal = document.getElementById('mobile-guide-modal');
+      const openBtns = [
+        document.getElementById('open-guide-mobile'),
+        document.getElementById('open-guide-desktop')
+      ];
+      const closeBtns = [
+        document.getElementById('close-guide-btn'),
+        document.getElementById('close-guide-bottom-btn')
+      ];
+
+      openBtns.forEach(btn => {
+        if (btn && modal) {
+          btn.addEventListener('click', () => modal.classList.remove('hidden'));
+        }
+      });
+
+      closeBtns.forEach(btn => {
+        if (btn && modal) {
+          btn.addEventListener('click', () => modal.classList.add('hidden'));
+        }
+      });
+
+      if (modal) {
+        modal.addEventListener('click', (e) => {
+          if (e.target === modal) modal.classList.add('hidden');
+        });
+      }
+
+      const tabBtns = document.querySelectorAll('.mobile-tab-btn');
+      const weatherCol = document.getElementById('section-weather-col');
+      const radarCol = document.getElementById('section-radar-col');
+      const dailyRow = document.getElementById('section-daily-row');
+
+      tabBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+          const view = btn.dataset.view;
+
+          tabBtns.forEach(b => {
+            if (b === btn) {
+              b.className = 'mobile-tab-btn py-1.5 px-2 rounded-xl text-xs font-bold bg-sky-600 text-white shadow-sm transition';
+            } else {
+              b.className = 'mobile-tab-btn py-1.5 px-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 transition';
+            }
+          });
+
+          if (view === 'radar') {
+            if (weatherCol) weatherCol.classList.add('hidden', 'lg:flex');
+            if (dailyRow) dailyRow.classList.add('hidden', 'lg:block');
+            if (radarCol) radarCol.classList.remove('hidden');
+          } else if (view === 'forecast') {
+            if (weatherCol) weatherCol.classList.remove('hidden');
+            if (dailyRow) dailyRow.classList.remove('hidden');
+            if (radarCol) radarCol.classList.add('hidden', 'lg:flex');
+          } else {
+            if (weatherCol) weatherCol.classList.remove('hidden');
+            if (dailyRow) dailyRow.classList.remove('hidden');
+            if (radarCol) radarCol.classList.remove('hidden');
+          }
+
+          if (state.map && view !== 'forecast') {
+            setTimeout(() => state.map.invalidateSize(), 100);
+          }
+        });
+      });
+    }
+
+    /**
+     * 日本国内の座標かどうかを判定
+     */
+    function isInJapan(lat, lon) {
+      return lat >= 20 && lat <= 46 && lon >= 122 && lon <= 154;
+    }
+
+    /**
+     * テーマ・設定に応じた地図ベースタイルの切り替え（自動フォールバック付き）
+     */
+    function updateBaseMapStyle() {
+      if (!state.map) return;
+      const mapContainer = document.getElementById('radar-map');
+      const isDark = document.documentElement.classList.contains('dark');
+      const inJapan = isInJapan(state.currentCity.lat, state.currentCity.lon);
+
+      // 海外座標の場合は自動的にOpenStreetMapへ切り替え
+      let mode = state.baseMapMode;
+      if (!inJapan && mode.startsWith('gsi_')) {
+        mode = 'osm';
+      }
+
+      let url = '';
+      let attribution = '';
+      let labelText = '';
+      let useGsiDarkFilter = false;
+
+      if (mode === 'gsi_pale') {
+        url = 'https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png';
+        attribution = '&copy; <a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">国土地理院</a>';
+        labelText = '淡色地図';
+        useGsiDarkFilter = isDark;
+      } else if (mode === 'gsi_std') {
+        url = 'https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png';
+        attribution = '&copy; <a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">国土地理院</a>';
+        labelText = '標準地図';
+        useGsiDarkFilter = isDark;
+      } else {
+        url = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+        attribution = '&copy; OpenStreetMap contributors';
+        labelText = 'OSM地図';
+        useGsiDarkFilter = isDark;
+      }
+
+      if (els.mapStyleLabel) {
+        els.mapStyleLabel.textContent = labelText;
+      }
+
+      if (mapContainer) {
+        if (useGsiDarkFilter) {
+          mapContainer.classList.add('gsi-dark-tiles');
+        } else {
+          mapContainer.classList.remove('gsi-dark-tiles');
+        }
+      }
+
+      state.baseTileErrors = 0;
+
+      if (state.baseLayer) {
+        state.map.removeLayer(state.baseLayer);
+      }
+
+      state.baseLayer = L.tileLayer(url, {
+        attribution,
+        maxZoom: 18,
+        minZoom: 2,
+        zIndex: 10
+      });
+
+      // タイル読み込みエラー時に別の地図ソースへ自動フォールバック
+      state.baseLayer.on('tileerror', () => {
+        state.baseTileErrors++;
+        if (state.baseTileErrors >= 3) {
+          state.baseTileErrors = 0;
+          if (state.baseMapMode === 'gsi_pale') {
+            state.baseMapMode = 'osm';
+            updateBaseMapStyle();
+          } else if (state.baseMapMode === 'osm') {
+            state.baseMapMode = 'gsi_std';
+            updateBaseMapStyle();
+          }
+        }
+      });
+
+      state.baseLayer.addTo(state.map);
+      state.baseLayer.bringToBack();
+    }
+
+    /**
+     * ライト・ダークテーマの初期化と切り替え
+     */
+    function initTheme() {
+      const htmlEl = document.documentElement;
+      let savedTheme = null;
+      try {
+        savedTheme = localStorage.getItem('soraradar-theme');
+      } catch (_) {}
+
+      const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      if (savedTheme === 'dark' || (!savedTheme && prefersDark)) {
+        htmlEl.classList.add('dark');
+      }
+
+      const toggleTheme = () => {
+        const isDark = htmlEl.classList.toggle('dark');
+        try {
+          localStorage.setItem('soraradar-theme', isDark ? 'dark' : 'light');
+        } catch (_) {}
+        updateBaseMapStyle();
+      };
+
+      const btnMobile = document.getElementById('theme-toggle-mobile');
+      const btnDesktop = document.getElementById('theme-toggle-desktop');
+      if (btnMobile) btnMobile.addEventListener('click', toggleTheme);
+      if (btnDesktop) btnDesktop.addEventListener('click', toggleTheme);
+    }
+
+    /**
+     * クイック選択用エリアチップを描画
+     */
+    function renderPresetCities() {
+      const container = document.getElementById('preset-cities');
+      if (!container) return;
+      container.innerHTML = '<span class="text-xs text-slate-400 mr-1 shrink-0">沖縄エリア:</span>';
+
+      PRESET_CITIES.forEach(city => {
+        const isActive = state.currentCity.name === city.name;
+        const btn = document.createElement('button');
+        btn.className = `px-3 py-1 rounded-full text-xs font-semibold shrink-0 transition ${
+          isActive
+            ? 'bg-sky-600 text-white shadow-sm'
+            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+        }`;
+        btn.textContent = city.short;
+        btn.addEventListener('click', () => selectCity(city));
+        container.appendChild(btn);
+      });
+    }
+
+    /**
+     * 風向角度（0〜360度）を16方位の日本語へ変換
+     */
+    function degToCompass(deg) {
+      const dirs = ['北', '北北東', '北東', '東北東', '東', '東南東', '南東', '南南東', '南', '南南西', '南西', '西南西', '西', '西北西', '北西', '北北西'];
+      const idx = Math.round(((deg % 360) / 22.5)) % 16;
+      return dirs[idx];
+    }
+
+    /**
+     * WMO天気コードからラベル・アドバイス・カスタムSVGアイコンを返却
+     */
+    function getWeatherInfo(code, isDay = 1) {
+      const sunSvg = `<svg viewBox="0 0 64 64" class="w-full h-full"><circle cx="32" cy="32" r="14" fill="#FBBF24"/><g stroke="#FBBF24" stroke-width="4" stroke-linecap="round"><line x1="32" y1="6" x2="32" y2="12"/><line x1="32" y1="52" x2="32" y2="58"/><line x1="6" y1="32" x2="12" y2="32"/><line x1="52" y1="32" x2="58" y2="32"/><line x1="13.6" y1="13.6" x2="17.9" y2="17.9"/><line x1="46.1" y1="46.1" x2="50.4" y2="50.4"/><line x1="50.4" y1="13.6" x2="46.1" y2="17.9"/><line x1="17.9" y1="46.1" x2="13.6" y2="50.4"/></g></svg>`;
+      const moonSvg = `<svg viewBox="0 0 64 64" class="w-full h-full"><path d="M44 38A16 16 0 0126 20a16 16 0 011.5-6.8A18 18 0 1049.8 36.5 16 16 0 0144 38z" fill="#FDE047"/></svg>`;
+      const partlyCloudySvg = `<svg viewBox="0 0 64 64" class="w-full h-full"><circle cx="24" cy="24" r="11" fill="#FBBF24"/><path d="M22 48h24a10 10 0 001.5-19.9A14 14 0 0021 26a11 11 0 001 22z" fill="#F1F5F9"/></svg>`;
+      const cloudySvg = `<svg viewBox="0 0 64 64" class="w-full h-full"><path d="M18 46h28a11 11 0 001.5-21.9A15 15 0 0019 22a12 12 0 00-1 24z" fill="#CBD5E1"/></svg>`;
+      const rainSvg = `<svg viewBox="0 0 64 64" class="w-full h-full"><path d="M18 40h28a10 10 0 001.5-19.9A14 14 0 0020 18a11 11 0 00-2 22z" fill="#94A3B8"/><g stroke="#38BDF8" stroke-width="3.5" stroke-linecap="round"><line x1="22" y1="46" x2="19" y2="54"/><line x1="32" y1="46" x2="29" y2="54"/><line x1="42" y1="46" x2="39" y2="54"/></g></svg>`;
+      const snowSvg = `<svg viewBox="0 0 64 64" class="w-full h-full"><path d="M18 40h28a10 10 0 001.5-19.9A14 14 0 0020 18a11 11 0 00-2 22z" fill="#CBD5E1"/><g fill="#E0F2FE"><circle cx="22" cy="49" r="2.5"/><circle cx="32" cy="52" r="2.5"/><circle cx="42" cy="49" r="2.5"/></g></svg>`;
+      const thunderSvg = `<svg viewBox="0 0 64 64" class="w-full h-full"><path d="M18 38h28a10 10 0 001.5-19.9A14 14 0 0020 16a11 11 0 00-2 22z" fill="#64748B"/><polygon points="33,36 25,48 32,48 29,58 41,44 34,44" fill="#FACC15"/></svg>`;
+
+      if (code === 0) {
+        return {
+          label: '快晴',
+          advice: isDay ? '日差しがたっぷり届きます。紫外線や水分補給に気をつけてお過ごしください。' : '澄んだ夜空が広がり、穏やかな天気です。',
+          svg: isDay ? sunSvg : moonSvg
+        };
+      }
+      if (code === 1 || code === 2) {
+        return {
+          label: '晴れ時々曇り',
+          advice: '雲はありますが過ごしやすい天気です。お出かけや洗濯にも向いています。',
+          svg: isDay ? partlyCloudySvg : cloudySvg
+        };
+      }
+      if (code === 3) {
+        return {
+          label: '曇り',
+          advice: '雲が広がりすっきりしない空模様です。念のため折りたたみ傘があると安心です。',
+          svg: cloudySvg
+        };
+      }
+      if (code === 45 || code === 48) {
+        return {
+          label: '霧',
+          advice: '視界が悪くなりやすい状況です。車や自転車の運転は十分ご注意ください。',
+          svg: cloudySvg
+        };
+      }
+      if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
+        return {
+          label: code >= 63 || code >= 81 ? '本降りの雨' : '雨',
+          advice: '雨が降っています。雨雲レーダーで強い雨雲の接近を確認し、傘をお持ちください。',
+          svg: rainSvg
+        };
+      }
+      if ((code >= 71 && code <= 77) || (code >= 85 && code <= 86)) {
+        return {
+          label: '雪',
+          advice: '路面凍結や積雪にご注意ください。防寒対策を万全にしてお出かけください。',
+          svg: snowSvg
+        };
+      }
+      if (code >= 95) {
+        return {
+          label: '雷雨',
+          advice: '落雷や急な強い雨のおそれがあります。雨雲レーダーを確認し安全な建物内でお過ごしください。',
+          svg: thunderSvg
+        };
+      }
+      return {
+        label: '晴れ',
+        advice: '穏やかな天気です。最新の雨雲の動きは右のレーダーで確認できます。',
+        svg: isDay ? sunSvg : moonSvg
+      };
+    }
+
+    /**
+     * レーダー受信ステータス表示を更新
+     */
+    function updateRadarStatus(ok, text, sourceLabel) {
+      if (els.radarStatusText) els.radarStatusText.textContent = text;
+      if (els.radarSourceBadge && sourceLabel) els.radarSourceBadge.textContent = sourceLabel;
+      if (els.radarStatusDot) {
+        els.radarStatusDot.className = ok
+          ? 'w-2 h-2 rounded-full bg-emerald-500'
+          : 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+      }
+    }
+
+    /**
+     * UTC文字列（YYYYMMDDHHmmss）を日本時間（HH:mm）に変換
+     */
+    function formatJmaValidTimeJst(validStr) {
+      const y = Number(validStr.slice(0, 4));
+      const m = Number(validStr.slice(4, 6)) - 1;
+      const d = Number(validStr.slice(6, 8));
+      const hh = Number(validStr.slice(8, 10));
+      const mm = Number(validStr.slice(10, 12));
+      const jstDate = new Date(Date.UTC(y, m, d, hh + 9, mm));
+      return `${String(jstDate.getUTCHours()).padStart(2, '0')}:${String(jstDate.getUTCMinutes()).padStart(2, '0')}`;
+    }
+
+    /**
+     * 気象庁（JMA）高解像度降水ナウキャストのタイムラインを取得
+     */
+    async function loadJmaRadarFrames() {
+      try {
+        updateRadarStatus(false, '気象庁レーダー取得中...', 'JMA取得中');
+        const [resN1, resN2] = await Promise.all([
+          fetch('https://www.jma.go.jp/bosai/jmatile/data/nowc/targetTimes_N1.json'),
+          fetch('https://www.jma.go.jp/bosai/jmatile/data/nowc/targetTimes_N2.json')
+        ]);
+
+        if (!resN1.ok) throw new Error('JMA N1 fetch failed');
+        const n1List = await resN1.json();
+        const n2List = resN2.ok ? await resN2.json() : [];
+
+        // 実況（N1）を昇順ソートして直近6コマ取得
+        const sortedN1 = [...n1List].sort((a, b) => a.validtime.localeCompare(b.validtime)).slice(-6);
+        const latestObsTime = sortedN1[sortedN1.length - 1]?.validtime || '';
+
+        // 予測（N2）から実況より未来のコマを最大6コマ取得
+        const sortedN2 = [...n2List]
+          .filter(item => item.validtime > latestObsTime)
+          .sort((a, b) => a.validtime.localeCompare(b.validtime))
+          .slice(0, 6);
+
+        const frames = [];
+        sortedN1.forEach(item => {
+          frames.push({
+            key: `jma-${item.basetime}-${item.validtime}`,
+            label: formatJmaValidTimeJst(item.validtime),
+            type: '実況',
+            maxNativeZoom: 10,
+            tileUrl: `https://www.jma.go.jp/bosai/jmatile/data/nowc/${item.basetime}/none/${item.validtime}/surf/hrpns/{z}/{x}/{y}.png`
+          });
+        });
+        sortedN2.forEach(item => {
+          frames.push({
+            key: `jma-${item.basetime}-${item.validtime}`,
+            label: formatJmaValidTimeJst(item.validtime),
+            type: '予測',
+            maxNativeZoom: 10,
+            tileUrl: `https://www.jma.go.jp/bosai/jmatile/data/nowc/${item.basetime}/none/${item.validtime}/surf/hrpns/{z}/{x}/{y}.png`
+          });
+        });
+
+        if (!frames.length) throw new Error('No JMA frames');
+
+        state.radarProvider = 'jma';
+        state.radarFrames = frames;
+        els.radarSlider.min = 0;
+        els.radarSlider.max = frames.length - 1;
+        els.radarStartTime.textContent = frames[0].label;
+        els.radarEndTime.textContent = `${frames[frames.length - 1].label} (予測)`;
+
+        const liveIdx = Math.max(0, sortedN1.length - 1);
+        showRadarFrame(liveIdx);
+        updateRadarStatus(true, '気象庁ナウキャスト受信中', '気象庁ナウキャスト');
+      } catch (err) {
+        console.warn('JMAレーダー取得失敗のためRainViewerへ切替:', err);
+        await loadRainViewerFrames();
+      }
+    }
+
+    /**
+     * RainViewer APIから全球雨雲レーダーフレームを取得（自動フォールバック用）
+     */
+    async function loadRainViewerFrames() {
+      try {
+        updateRadarStatus(false, 'RainViewerレーダー取得中...', '切替中');
+        const res = await fetch('https://api.rainviewer.com/public/weather-maps.json');
+        if (!res.ok) throw new Error('RainViewer API error');
+        const data = await res.json();
+
+        const past = (data.radar?.past || []).slice(-6);
+        const nowcast = (data.radar?.nowcast || []).slice(0, 4);
+        const frames = [];
+
+        past.forEach(item => {
+          const d = new Date(item.time * 1000);
+          const label = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+          frames.push({
+            key: `rv-${item.time}`,
+            label,
+            type: '実況',
+            maxNativeZoom: 7,
+            tileUrl: `${data.host}${item.path}/256/{z}/{x}/{y}/2/1_1.png`
+          });
+        });
+
+        nowcast.forEach(item => {
+          const d = new Date(item.time * 1000);
+          const label = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+          frames.push({
+            key: `rv-${item.time}`,
+            label,
+            type: '予測',
+            maxNativeZoom: 7,
+            tileUrl: `${data.host}${item.path}/256/{z}/{x}/{y}/2/1_1.png`
+          });
+        });
+
+        if (!frames.length) throw new Error('No RainViewer frames');
+
+        state.radarProvider = 'rainviewer';
+        state.radarFrames = frames;
+        els.radarSlider.min = 0;
+        els.radarSlider.max = frames.length - 1;
+        els.radarStartTime.textContent = frames[0].label;
+        els.radarEndTime.textContent = frames[frames.length - 1].label;
+
+        const liveIdx = Math.max(0, past.length - 1);
+        showRadarFrame(liveIdx);
+        updateRadarStatus(true, 'RainViewerレーダー受信中', 'RainViewer');
+      } catch (err) {
+        console.error('雨雲レーダー取得エラー:', err);
+        updateRadarStatus(false, 'レーダーの読み込みに失敗しました', 'オフライン');
+        showToast('雨雲レーダーデータの取得に失敗しました', '⚠️');
+      }
+    }
+
+    /**
+     * インタラクティブ雨雲レーダー地図の初期化
+     */
+    function initRadarMap() {
+      const mapEl = document.getElementById('radar-map');
+      if (!mapEl || typeof L === 'undefined') return;
+
+      state.map = L.map('radar-map', {
+        center: [state.currentCity.lat, state.currentCity.lon],
+        zoom: DEFAULT_CITY_ZOOM,
+        zoomControl: true
+      });
+
+      updateBaseMapStyle();
+      updateCityMarker(state.currentCity);
+      loadJmaRadarFrames();
+
+      // レイアウト確定後に地図サイズを再計算してタイル欠けを防止
+      setTimeout(() => {
+        if (state.map) state.map.invalidateSize();
+      }, 250);
+    }
+
+    /**
+     * 地図上の選択都市マーカー（カスタムSVGピン）を更新
+     */
+    function updateCityMarker(city) {
+      if (!state.map) return;
+      if (state.cityMarker) {
+        state.map.removeLayer(state.cityMarker);
+      }
+      const pinIcon = L.divIcon({
+        className: 'custom-city-pin',
+        html: `
+          <div style="position:relative;width:28px;height:28px;display:flex;align-items:center;justify-content:center;">
+            <span style="position:absolute;width:26px;height:26px;border-radius:9999px;background:rgba(2,132,199,0.28);animation:ping 2s cubic-bezier(0,0,0.2,1) infinite;"></span>
+            <span style="position:relative;width:14px;height:14px;border-radius:9999px;background:#0284c7;border:2.5px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.35);"></span>
+          </div>
+        `,
+        iconSize: [28, 28],
+        iconAnchor: [14, 14]
+      });
+      state.cityMarker = L.marker([city.lat, city.lon], { icon: pinIcon })
+        .addTo(state.map)
+        .bindPopup(`<strong>${city.name}</strong>`);
+    }
+
+    /**
+     * Open-Meteo APIから天気予報データを取得して画面に反映
+     */
+    async function fetchWeatherData(lat, lon) {
+      try {
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,surface_pressure,wind_speed_10m,wind_direction_10m&hourly=temperature_2m,precipitation_probability,weather_code,is_day,uv_index&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FTokyo&forecast_days=7`;
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('Weather API error');
+        const data = await res.json();
+        renderWeatherUI(data);
+      } catch (err) {
+        console.error('天気データ取得エラー:', err);
+        showToast('天気予報データの取得に失敗しました', '⚠️');
+      }
+    }
+
+    /**
+     * 取得した天気データをUIへ描画
+     */
+    function renderWeatherUI(data) {
+      const cur = data.current;
+      const daily = data.daily;
+      const hourly = data.hourly;
+
+      const now = new Date();
+      const weekDays = ['日', '月', '火', '水', '木', '金', '土'];
+      const dateStr = `${now.getMonth() + 1}月${now.getDate()}日 (${weekDays[now.getDay()]}) ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')} 現在`;
+      document.getElementById('current-date-str').textContent = dateStr;
+      document.getElementById('last-updated').textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')} 更新`;
+
+      const info = getWeatherInfo(cur.weather_code, cur.is_day);
+      document.getElementById('weather-badge').textContent = info.label;
+      document.getElementById('current-temp').textContent = Math.round(cur.temperature_2m);
+      document.getElementById('current-weather-icon').innerHTML = info.svg;
+      document.getElementById('weather-advice').textContent = info.advice;
+
+      document.getElementById('today-max').textContent = `${Math.round(daily.temperature_2m_max[0])}°`;
+      document.getElementById('today-min').textContent = `${Math.round(daily.temperature_2m_min[0])}°`;
+      document.getElementById('apparent-temp').textContent = `${Math.round(cur.apparent_temperature)}°`;
+
+      // 現在時刻に最も近い時間別インデックスを検索
+      const currentHourPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}T${String(now.getHours()).padStart(2, '0')}`;
+      let startHourIdx = hourly.time.findIndex(t => t.startsWith(currentHourPrefix));
+      if (startHourIdx < 0) startHourIdx = 0;
+
+      const currentPrecipProb = hourly.precipitation_probability[startHourIdx] ?? 0;
+      const currentUv = hourly.uv_index[startHourIdx] ?? 0;
+
+      document.getElementById('metric-precip-prob').textContent = currentPrecipProb;
+      document.getElementById('metric-precip-mm').textContent = `降水量: ${Number(cur.precipitation || 0).toFixed(1)} mm`;
+
+      const hum = Math.round(cur.relative_humidity_2m);
+      document.getElementById('metric-humidity').textContent = hum;
+      document.getElementById('metric-humidity-desc').textContent = `快適度: ${hum < 40 ? '乾燥' : hum <= 70 ? '快適' : '蒸し暑い'}`;
+
+      // Open-Meteo風速はkm/hのためm/sへ換算
+      const windMs = (cur.wind_speed_10m / 3.6).toFixed(1);
+      document.getElementById('metric-wind').textContent = windMs;
+      document.getElementById('metric-wind-dir').textContent = `風向: ${degToCompass(cur.wind_direction_10m)}の風`;
+
+      document.getElementById('metric-pressure').textContent = Math.round(cur.surface_pressure);
+      document.getElementById('metric-uv').textContent = `UV指数: ${currentUv.toFixed(1)}`;
+
+      // 1時間ごとの予報（24時間分）
+      const hourlyContainer = document.getElementById('hourly-forecast-container');
+      hourlyContainer.innerHTML = '';
+      for (let i = startHourIdx; i < Math.min(startHourIdx + 24, hourly.time.length); i++) {
+        const timeStr = hourly.time[i].slice(11, 16);
+        const hInfo = getWeatherInfo(hourly.weather_code[i], hourly.is_day[i]);
+        const pop = hourly.precipitation_probability[i] ?? 0;
+        const temp = Math.round(hourly.temperature_2m[i]);
+        const isNow = i === startHourIdx;
+
+        const card = document.createElement('div');
+        card.className = `shrink-0 w-16 rounded-2xl p-2.5 flex flex-col items-center justify-between gap-1.5 border text-center ${
+          isNow
+            ? 'bg-sky-50 dark:bg-sky-950/60 border-sky-300 dark:border-sky-700'
+            : 'bg-slate-50/80 dark:bg-slate-800/50 border-slate-200/60 dark:border-slate-700/50'
+        }`;
+        card.innerHTML = `
+          <span class="text-[11px] font-semibold ${isNow ? 'text-sky-600 dark:text-sky-400' : 'text-slate-500 dark:text-slate-400'} tabular-nums">${isNow ? '現在' : timeStr}</span>
+          <div class="w-8 h-8">${hInfo.svg}</div>
+          <span class="text-xs font-bold tabular-nums">${temp}°</span>
+          <span class="text-[10px] font-medium text-sky-600 dark:text-sky-400 tabular-nums">${pop > 0 ? `💧${pop}%` : '-'}</span>
+        `;
+        hourlyContainer.appendChild(card);
+      }
+
+      // 週間天気予報（7日間）
+      const dailyContainer = document.getElementById('daily-forecast-container');
+      dailyContainer.innerHTML = '';
+      const weekMin = Math.min(...daily.temperature_2m_min);
+      const weekMax = Math.max(...daily.temperature_2m_max);
+      const tempSpan = Math.max(weekMax - weekMin, 1);
+
+      daily.time.forEach((dateIso, idx) => {
+        const dObj = new Date(dateIso + 'T00:00:00');
+        const dayLabel = idx === 0 ? '今日' : idx === 1 ? '明日' : `${dObj.getMonth() + 1}/${dObj.getDate()}(${weekDays[dObj.getDay()]})`;
+        const dInfo = getWeatherInfo(daily.weather_code[idx], 1);
+        const minT = Math.round(daily.temperature_2m_min[idx]);
+        const maxT = Math.round(daily.temperature_2m_max[idx]);
+        const popMax = daily.precipitation_probability_max[idx] ?? 0;
+
+        const leftPct = ((daily.temperature_2m_min[idx] - weekMin) / tempSpan) * 100;
+        const widthPct = Math.max(((daily.temperature_2m_max[idx] - daily.temperature_2m_min[idx]) / tempSpan) * 100, 8);
+
+        const row = document.createElement('div');
+        row.className = 'py-3 flex items-center justify-between gap-2 sm:gap-4 text-xs sm:text-sm';
+        row.innerHTML = `
+          <div class="w-20 sm:w-24 font-bold shrink-0 ${dObj.getDay() === 0 ? 'text-rose-500' : dObj.getDay() === 6 ? 'text-sky-500' : ''}">${dayLabel}</div>
+          <div class="flex items-center gap-2 w-24 sm:w-32 shrink-0">
+            <div class="w-7 h-7 shrink-0">${dInfo.svg}</div>
+            <span class="text-xs text-slate-500 dark:text-slate-400 truncate">${dInfo.label}</span>
+          </div>
+          <div class="w-12 text-right text-xs font-semibold text-sky-600 dark:text-sky-400 tabular-nums shrink-0">
+            ${popMax >= 10 ? `💧${popMax}%` : ''}
+          </div>
+          <div class="flex items-center gap-2 flex-1 max-w-xs">
+            <span class="w-8 text-right font-semibold text-sky-600 dark:text-sky-400 tabular-nums">${minT}°</span>
+            <div class="flex-1 h-2 bg-slate-100 dark:bg-slate-800 rounded-full relative overflow-hidden">
+              <div class="absolute top-0 bottom-0 rounded-full bg-gradient-to-r from-sky-400 via-amber-400 to-orange-500" style="left:${leftPct}%;width:${widthPct}%"></div>
+            </div>
+            <span class="w-8 font-bold text-orange-500 tabular-nums">${maxT}°</span>
+          </div>
+        `;
+        dailyContainer.appendChild(row);
+      });
+    }
+
+    /**
+     * 都市を選択して天気データと地図を更新
+     */
+    async function selectCity(city) {
+      state.currentCity = city;
+      renderPresetCities();
+      document.getElementById('current-city-name').textContent = city.name;
+
+      // 地図移動とピン・ベース地図更新
+      if (state.map) {
+        updateBaseMapStyle();
+        state.map.flyTo([city.lat, city.lon], DEFAULT_CITY_ZOOM, { duration: 1.0 });
+        updateCityMarker(city);
+      }
+
+      await fetchWeatherData(city.lat, city.lon);
+    }
+
+    /**
+     * 気象庁（JMA）の偶数ズーム限定タイル(z=4,6,8,10)を全ズーム倍率で滑らかに描画するカスタムレイヤー
+     */
+    const JmaSmartTileLayer = L.TileLayer.extend({
+      createTile: function (coords, done) {
+        const validZooms = [4, 6, 8, 10];
+        // すでに有効な偶数ズームの場合は通常の<img>タイルとして高速読み込み
+        if (validZooms.includes(coords.z)) {
+          return L.TileLayer.prototype.createTile.call(this, coords, done);
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = 256;
+        canvas.height = 256;
+
+        if (coords.z < 4) {
+          setTimeout(() => done(null, canvas), 0);
+          return canvas;
+        }
+
+        // 奇数ズーム(5,7,9)や高ズーム(11+)は直近の偶数ズームタイルを切り出して拡大描画
+        const nativeZ = coords.z > 10 ? 10 : coords.z - 1;
+        const factor = Math.pow(2, coords.z - nativeZ);
+        const parentCoords = {
+          z: nativeZ,
+          x: Math.floor(coords.x / factor),
+          y: Math.floor(coords.y / factor)
+        };
+
+        const img = new Image();
+        img.crossOrigin = 'Anonymous';
+        img.onload = () => {
+          const ctx = canvas.getContext('2d');
+          const subX = coords.x % factor;
+          const subY = coords.y % factor;
+          const srcSize = 256 / factor;
+          ctx.drawImage(img, subX * srcSize, subY * srcSize, srcSize, srcSize, 0, 0, 256, 256);
+          done(null, canvas);
+        };
+        img.onerror = (e) => {
+          this.fire('tileerror', { tile: canvas, coords: coords, error: e });
+          done(null, canvas);
+        };
+        img.src = this.getTileUrl(parentCoords);
+        return canvas;
+      }
+    });
+
+    /**
+     * 指定インデックスの雨雲レーダーフレームを表示
+     */
+    let jmaTileErrorCount = 0;
+    function showRadarFrame(index) {
+      if (!state.radarFrames.length) return;
+      index = Math.max(0, Math.min(index, state.radarFrames.length - 1));
+      state.currentFrameIndex = index;
+      els.radarSlider.value = index;
+
+      const frame = state.radarFrames[index];
+      els.radarTimeLabel.textContent = frame.label;
+      els.radarTypeBadge.textContent = frame.type;
+
+      if (frame.type === '予測') {
+        els.radarTypeBadge.className = 'px-2 py-0.5 rounded-lg text-xs font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300';
+      } else {
+        els.radarTypeBadge.className = 'px-2 py-0.5 rounded-lg text-xs font-bold bg-sky-100 text-sky-700 dark:bg-sky-900/50 dark:text-sky-300';
+      }
+
+      // レイヤーの切り替え（キャッシュ利用でチラつき防止）
+      Object.keys(state.radarLayers).forEach(key => {
+        if (key !== frame.key) {
+          state.radarLayers[key].setOpacity(0);
+        }
+      });
+
+      if (!state.radarLayers[frame.key]) {
+        const layerOptions = {
+          tileSize: 256,
+          maxNativeZoom: frame.maxNativeZoom,
+          maxZoom: 18,
+          opacity: 0.78,
+          zIndex: 200,
+          className: 'radar-tile-layer'
+        };
+
+        const layer = state.radarProvider === 'jma'
+          ? new JmaSmartTileLayer(frame.tileUrl, layerOptions)
+          : L.tileLayer(frame.tileUrl, layerOptions);
+
+        // 気象庁タイルが通信制限等で読み込めない場合は自動でRainViewerへフォールバック
+        if (state.radarProvider === 'jma') {
+          layer.on('tileerror', () => {
+            jmaTileErrorCount++;
+            if (jmaTileErrorCount >= 4 && state.radarProvider === 'jma') {
+              jmaTileErrorCount = 0;
+              Object.values(state.radarLayers).forEach(l => state.map.removeLayer(l));
+              state.radarLayers = {};
+              loadRainViewerFrames();
+            }
+          });
+        }
+
+        state.radarLayers[frame.key] = layer.addTo(state.map);
+      } else {
+        state.radarLayers[frame.key].setOpacity(0.78);
+      }
+    }
+
+    /**
+     * レーダーアニメーションの再生・一時停止
+     */
+    function toggleRadarPlay() {
+      if (state.isPlaying) {
+        stopRadarPlay();
+      } else {
+        state.isPlaying = true;
+        els.iconPlay.classList.add('hidden');
+        els.iconPause.classList.remove('hidden');
+        state.playTimer = setInterval(() => {
+          const nextIdx = (state.currentFrameIndex + 1) % state.radarFrames.length;
+          showRadarFrame(nextIdx);
+        }, 650);
+      }
+    }
+
+    function stopRadarPlay() {
+      state.isPlaying = false;
+      els.iconPlay.classList.remove('hidden');
+      els.iconPause.classList.add('hidden');
+      clearInterval(state.playTimer);
+    }
+
+    /**
+     * 都市検索（Open-Meteo Geocoding API）
+     */
+    let searchDebounce;
+    els.searchInput.addEventListener('input', (e) => {
+      const query = e.target.value.trim();
+      clearTimeout(searchDebounce);
+      if (query.length < 1) {
+        els.searchResults.classList.add('hidden');
+        return;
+      }
+
+      searchDebounce = setTimeout(async () => {
+        try {
+          const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=6&language=ja&format=json`);
+          const data = await res.json();
+          renderSearchResults(data.results || []);
+        } catch (err) {
+          console.error(err);
+        }
+      }, 300);
+    });
+
+    function renderSearchResults(results) {
+      if (!results.length) {
+        els.searchResults.innerHTML = `<div class="px-4 py-3 text-xs text-slate-400">該当する地域が見つかりませんでした</div>`;
+        els.searchResults.classList.remove('hidden');
+        return;
+      }
+
+      els.searchResults.innerHTML = '';
+      results.forEach(item => {
+        const admin = [item.admin1, item.country].filter(Boolean).join(' / ');
+        const fullName = item.admin1 && item.country === '日本' ? `${item.admin1} ${item.name}` : item.name;
+        const btn = document.createElement('button');
+        btn.className = 'w-full text-left px-4 py-2.5 hover:bg-slate-100 dark:hover:bg-slate-700/70 transition flex items-center justify-between border-b last:border-b-0 border-slate-100 dark:border-slate-700/50';
+        btn.innerHTML = `
+          <div>
+            <div class="text-sm font-semibold">${item.name}</div>
+            <div class="text-[11px] text-slate-400">${admin}</div>
+          </div>
+          <span class="text-xs text-sky-600 dark:text-sky-400 font-medium">選択 →</span>
+        `;
+        btn.addEventListener('click', () => {
+          els.searchResults.classList.add('hidden');
+          els.searchInput.value = '';
+          selectCity({
+            name: fullName,
+            short: item.name,
+            lat: item.latitude,
+            lon: item.longitude
+          });
+        });
+        els.searchResults.appendChild(btn);
+      });
+      els.searchResults.classList.remove('hidden');
+    }
+
+    // 検索欄の外側クリックで候補を閉じる
+    document.addEventListener('click', (e) => {
+      if (!els.searchInput.contains(e.target) && !els.searchResults.contains(e.target)) {
+        els.searchResults.classList.add('hidden');
+      }
+    });
+
+    /**
+     * GPS現在地取得
+     */
+    els.gpsBtn.addEventListener('click', () => {
+      if (!navigator.geolocation) {
+        showToast('お使いのブラウザは位置情報に対応していません', '⚠️');
+        return;
+      }
+      showToast('現在地を取得しています...', '📍');
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const { latitude, longitude } = pos.coords;
+          let cityName = '現在地周辺';
+          try {
+            // 逆ジオコーディング（BigDataCloud無料API）で市区町村名を取得
+            const geoRes = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=ja`);
+            const geoData = await geoRes.json();
+            if (geoData.principalSubdivision || geoData.city || geoData.locality) {
+              cityName = `${geoData.principalSubdivision || ''} ${geoData.city || geoData.locality || ''}`.trim();
+            }
+          } catch (_) {
+            // 失敗時は「現在地周辺」のまま続行
+          }
+          selectCity({
+            name: cityName,
+            short: '現在地',
+            lat: latitude,
+            lon: longitude
+          });
+          showToast(`${cityName}の天気に更新しました`, '✅');
+        },
+        () => {
+          showToast('位置情報の取得が許可されませんでした', '⚠️');
+        },
+        { timeout: 8000 }
+      );
+    });
+
+    // レーダーコントロールイベント
+    els.playBtn.addEventListener('click', toggleRadarPlay);
+    els.radarSlider.addEventListener('input', (e) => {
+      stopRadarPlay();
+      showRadarFrame(Number(e.target.value));
+    });
+    els.recenterBtn.addEventListener('click', () => {
+      if (state.map) {
+        state.map.flyTo([state.currentCity.lat, state.currentCity.lon], DEFAULT_CITY_ZOOM, { duration: 0.8 });
+      }
+    });
+    els.japanWideBtn.addEventListener('click', () => {
+      if (state.map) {
+        // 沖縄本島全体と周辺海域が見える位置へズームアウト（近づく雨雲をすぐ確認できる）
+        state.map.flyTo([26.45, 127.90], 9, { duration: 0.9 });
+        showToast('沖縄全域の雨雲表示に切り替えました', '🌺');
+      }
+    });
+    if (els.toggleMapStyleBtn) {
+      els.toggleMapStyleBtn.addEventListener('click', () => {
+        const order = ['gsi_pale', 'gsi_std', 'osm'];
+        const nextIdx = (order.indexOf(state.baseMapMode) + 1) % order.length;
+        state.baseMapMode = order[nextIdx];
+        updateBaseMapStyle();
+        const names = {
+          gsi_pale: '淡色地図（国土地理院）',
+          gsi_std: '標準地図（国土地理院）',
+          osm: 'OpenStreetMap'
+        };
+        showToast(`背景地図を「${names[state.baseMapMode]}」に切り替えました`, '🗺️');
+      });
+    }
+
+    // アプリケーション初期化
+    function initApp() {
+      initTheme();
+      initMobileControls();
+      renderPresetCities();
+      initRadarMap();
+      fetchWeatherData(state.currentCity.lat, state.currentCity.lon);
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initApp);
+    } else {
+      initApp();
+    }
+  </script>
+</body>
+</html>
