@@ -73,12 +73,38 @@
     .dark .gsi-dark-tiles .leaflet-tile-pane {
       filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%);
     }
+    /* tenki.jp風のくっきりした雨雲カラー変換（白っぽさを除去しシアン〜青〜赤を強調） */
+    .radar-tile-layer {
+      filter: url(#raincloud-recolor) drop-shadow(0 1px 2px rgba(2, 132, 199, 0.22));
+    }
     .dark .gsi-dark-tiles .radar-tile-layer {
-      filter: invert(100%) hue-rotate(180deg) brightness(108%) contrast(108%);
+      filter: url(#raincloud-recolor) drop-shadow(0 1px 3px rgba(56, 189, 248, 0.35));
     }
   </style>
 </head>
 <body class="bg-slate-100 text-slate-800 dark:bg-slate-950 dark:text-slate-100 font-sans antialiased transition-colors duration-200 min-h-screen flex flex-col">
+
+  <!-- 雨雲レーダー用カラー強調SVGフィルター（白っぽい弱い雨を鮮やかな雨雲シアン・ブルーへ変換） -->
+  <svg width="0" height="0" class="hidden" aria-hidden="true">
+    <defs>
+      <filter id="raincloud-recolor" color-interpolation-filters="sRGB">
+        <!-- 青成分が高い白っぽい雨雲だけ赤・緑成分を抑えてシアン〜ブルー化し、黄・赤系(B≈0)はそのまま維持 -->
+        <feColorMatrix type="matrix" values="
+          1.28  0     -0.62  0  0
+          0     1.12  -0.20  0  0
+          0     0      1.06  0  0
+          0     0      0     1  0
+        "/>
+        <!-- 雨雲らしい鮮やかなグラデーションになるよう彩度とコントラストを強調 -->
+        <feColorMatrix type="saturate" values="2.15"/>
+        <feComponentTransfer>
+          <feFuncR type="gamma" amplitude="1.02" exponent="1.08" offset="0"/>
+          <feFuncG type="gamma" amplitude="1.02" exponent="1.05" offset="0"/>
+          <feFuncB type="gamma" amplitude="1.04" exponent="1.02" offset="0"/>
+        </feComponentTransfer>
+      </filter>
+    </defs>
+  </svg>
 
   <!-- トースト通知（alert()の代替） -->
   <div id="toast" class="fixed bottom-5 left-4 right-4 sm:left-auto sm:right-5 z-[9999] transform translate-y-24 opacity-0 transition-all duration-300 pointer-events-none">
@@ -344,14 +370,15 @@
               <div class="flex items-center gap-1">
                 <span class="text-slate-400">弱</span>
                 <div class="flex h-2.5 rounded-sm overflow-hidden">
-                  <span class="w-3 bg-[#88d8ff]" title="弱い雨"></span>
-                  <span class="w-3 bg-[#0090ff]" title="やや強い雨"></span>
-                  <span class="w-3 bg-[#00d060]" title="強い雨"></span>
-                  <span class="w-3 bg-[#ffea00]" title="激しい雨"></span>
-                  <span class="w-3 bg-[#ff7b00]" title="非常に激しい雨"></span>
-                  <span class="w-3 bg-[#ff0044]" title="猛烈な雨"></span>
+                  <span class="w-3 bg-[#38bdf8]" title="弱い雨"></span>
+                  <span class="w-3 bg-[#0284c7]" title="やや強い雨"></span>
+                  <span class="w-3 bg-[#1d4ed8]" title="強い雨"></span>
+                  <span class="w-3 bg-[#facc15]" title="激しい雨"></span>
+                  <span class="w-3 bg-[#f97316]" title="非常に激しい雨"></span>
+                  <span class="w-3 bg-[#ef4444]" title="猛烈な雨"></span>
+                  <span class="w-3 bg-[#a855f7]" title="記録的な大雨"></span>
                 </div>
-                <span class="text-slate-400">強</span>
+                <span class="text-slate-400">猛烈</span>
               </div>
             </div>
 
@@ -1170,9 +1197,9 @@
         };
 
         const img = new Image();
-        img.crossOrigin = 'Anonymous';
         img.onload = () => {
           const ctx = canvas.getContext('2d');
+          ctx.imageSmoothingEnabled = true;
           const subX = coords.x % factor;
           const subY = coords.y % factor;
           const srcSize = 256 / factor;
@@ -1220,7 +1247,7 @@
           tileSize: 256,
           maxNativeZoom: frame.maxNativeZoom,
           maxZoom: 18,
-          opacity: 0.78,
+          opacity: 0.84,
           zIndex: 200,
           className: 'radar-tile-layer'
         };
@@ -1244,7 +1271,7 @@
 
         state.radarLayers[frame.key] = layer.addTo(state.map);
       } else {
-        state.radarLayers[frame.key].setOpacity(0.78);
+        state.radarLayers[frame.key].setOpacity(0.84);
       }
     }
 
