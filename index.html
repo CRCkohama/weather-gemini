@@ -88,33 +88,6 @@
     </div>
   </div>
 
-  <!-- スマホ閲覧ガイドモーダル -->
-  <div id="mobile-guide-modal" class="hidden fixed inset-0 z-[9998] bg-slate-950/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="bg-white dark:bg-slate-900 w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-6 border-t sm:border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4">
-      <div class="flex items-center justify-between">
-        <h3 class="text-base font-bold flex items-center gap-2">
-          <span>📱</span> スマホから確認する方法
-        </h3>
-        <button id="close-guide-btn" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-white">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-        </button>
-      </div>
-      <div class="space-y-3 text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-        <div class="p-3.5 rounded-2xl bg-sky-50 dark:bg-sky-950/50 border border-sky-200/70 dark:border-sky-800/60">
-          <p class="font-bold text-sky-800 dark:text-sky-300 mb-1">方法①：スマホで同じGeminiを開く（一番簡単）</p>
-          <p>スマホのブラウザまたはGeminiアプリで同じアカウントにログインし、このチャットを開いて<strong>「プレビュー」</strong>をタップするとそのまま操作できます。</p>
-        </div>
-        <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/60">
-          <p class="font-bold text-slate-800 dark:text-slate-200 mb-1">方法②：HTMLファイルをスマホに送って開く</p>
-          <p>エディタ右上のダウンロード／コピーから <code class="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700">weather_radar.html</code> を保存し、LINEやGoogleドライブ等でスマホに送ると単体アプリとして開けます。</p>
-        </div>
-      </div>
-      <button id="close-guide-bottom-btn" class="w-full py-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm transition">
-        閉じる
-      </button>
-    </div>
-  </div>
-
   <!-- ヘッダーナビゲーション -->
   <header class="sticky top-0 z-40 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800">
     <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3">
@@ -136,10 +109,11 @@
             </div>
           </div>
 
-          <!-- 右側アクション（モバイル用：スマホガイド＆テーマ切替） -->
+          <!-- 右側アクション（モバイル用：更新＆テーマ切替） -->
           <div class="flex items-center gap-1.5 md:hidden">
-            <button id="open-guide-mobile" class="px-2.5 py-1.5 rounded-xl bg-sky-50 dark:bg-sky-950 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800 text-xs font-semibold flex items-center gap-1">
-              <span>📱</span> <span>スマホで見る</span>
+            <button id="refresh-btn-mobile" aria-label="最新データに更新" class="px-2.5 py-1.5 rounded-xl bg-sky-50 dark:bg-sky-950 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800 text-xs font-semibold flex items-center gap-1 active:scale-95 transition">
+              <svg class="w-3.5 h-3.5 refresh-icon" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+              <span>更新</span>
             </button>
             <button id="theme-toggle-mobile" aria-label="テーマ切り替え" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition">
               <svg class="w-4 h-4 hidden dark:block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
@@ -173,9 +147,10 @@
             <span>現在地</span>
           </button>
 
-          <!-- スマホガイド＆ダークモード切替（デスクトップ用） -->
-          <button id="open-guide-desktop" class="hidden md:flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-50 dark:bg-sky-950 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800 text-xs font-semibold hover:bg-sky-100 dark:hover:bg-sky-900/60 transition shrink-0">
-            <span>📱</span> <span>スマホで見る</span>
+          <!-- 更新＆ダークモード切替（デスクトップ用） -->
+          <button id="refresh-btn-desktop" aria-label="最新データに更新" class="hidden md:flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-50 dark:bg-sky-950 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800 text-xs font-semibold hover:bg-sky-100 dark:hover:bg-sky-900/60 active:scale-95 transition shrink-0">
+            <svg class="w-4 h-4 refresh-icon" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+            <span>更新</span>
           </button>
           <button id="theme-toggle-desktop" aria-label="テーマ切り替え" class="hidden md:flex p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition">
             <svg class="w-5 h-5 hidden dark:block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
@@ -529,36 +504,47 @@
     }
 
     /**
-     * スマホ閲覧ガイドモーダル＆表示切り替えタブの初期化
+     * 最新の天気予報と雨雲レーダーデータを再取得して更新
+     */
+    async function refreshAllData() {
+      const icons = document.querySelectorAll('.refresh-icon');
+      icons.forEach(icon => icon.classList.add('animate-spin'));
+      showToast('最新の天気・雨雲データを取得中...', '🔄');
+
+      try {
+        stopRadarPlay();
+        if (state.map && state.radarLayers) {
+          Object.values(state.radarLayers).forEach(layer => state.map.removeLayer(layer));
+          state.radarLayers = {};
+        }
+        await Promise.all([
+          fetchWeatherData(state.currentCity.lat, state.currentCity.lon),
+          loadJmaRadarFrames()
+        ]);
+        showToast(`${state.currentCity.short}の最新データに更新しました`, '✅');
+      } catch (err) {
+        console.error('データ更新エラー:', err);
+        showToast('データの更新に失敗しました', '⚠️');
+      } finally {
+        setTimeout(() => {
+          icons.forEach(icon => icon.classList.remove('animate-spin'));
+        }, 400);
+      }
+    }
+
+    /**
+     * 更新ボタン＆モバイル表示切り替えタブの初期化
      */
     function initMobileControls() {
-      const modal = document.getElementById('mobile-guide-modal');
-      const openBtns = [
-        document.getElementById('open-guide-mobile'),
-        document.getElementById('open-guide-desktop')
+      const refreshBtns = [
+        document.getElementById('refresh-btn-mobile'),
+        document.getElementById('refresh-btn-desktop')
       ];
-      const closeBtns = [
-        document.getElementById('close-guide-btn'),
-        document.getElementById('close-guide-bottom-btn')
-      ];
-
-      openBtns.forEach(btn => {
-        if (btn && modal) {
-          btn.addEventListener('click', () => modal.classList.remove('hidden'));
+      refreshBtns.forEach(btn => {
+        if (btn) {
+          btn.addEventListener('click', refreshAllData);
         }
       });
-
-      closeBtns.forEach(btn => {
-        if (btn && modal) {
-          btn.addEventListener('click', () => modal.classList.add('hidden'));
-        }
-      });
-
-      if (modal) {
-        modal.addEventListener('click', (e) => {
-          if (e.target === modal) modal.classList.add('hidden');
-        });
-      }
 
       const tabBtns = document.querySelectorAll('.mobile-tab-btn');
       const weatherCol = document.getElementById('section-weather-col');
